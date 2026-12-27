@@ -1,43 +1,33 @@
-# SkateXR — Mixed Reality WebXR Skateboard Game
+# SkateXR — Mixed Reality & Endless 3D Side-Scroller Skateboard Game
 
-A WebXR Mixed Reality (`immersive-ar`) skateboard game built with Three.js and Vite where you control an articulated 3D skater across six modular ramp archetypes using Bluetooth controllers, WebXR headset controllers, keyboard, or on-screen touch controls.
+A WebXR Mixed Reality (`immersive-ar`) and **Endless 3D Side-Scroller** skateboard game built with Three.js and Vite, tailored for the **EvoFox One S** Bluetooth controller (plus any Xbox/DualSense/Switch/8BitDo gamepad, Web Bluetooth BLE controller, WebXR headset controllers, keyboard, or touch pad).
+
+**Play Live:** https://vivchinu.github.io/skateboard-xr/
 
 ## Features
 
-- **WebXR Mixed Reality (`immersive-ar`)**: Transparent passthrough canvas, grounded `ShadowMaterial` floor shadow catcher, DOM Overlay HUD, hit-test surface anchoring (`Anchor on Floor`), and 4 room-scale presets (**Tabletop 12%**, **Living Room 28%**, **Garage 55%**, **Life-Size 100%**). Includes a sunlit 3D skatepark studio mode and an opt-in camera passthrough preview for desktop/mobile browsers without a headset.
-- **Bluetooth Controller Pairing Hub**:
-  - **Web Bluetooth API (`navigator.bluetooth.requestDevice`)**: Pair nearby BLE controllers or custom ESP32/Arduino BLE gamepads (supports Nordic UART, HM-10, Battery Service, and JSON / CSV / ASCII / compact binary joystick frames).
-  - **W3C Gamepad API**: Automatic support for Xbox, PlayStation DualSense/DualShock, Nintendo Switch Pro, and 8BitDo Bluetooth controllers with live stick monitoring, deadzone tuning, and dual-rumble haptics.
-  - **WebXR Controllers**: Native thumbstick, trigger, grip, button, and haptic pulse support on Meta Quest and Android XR headsets.
-- **6 Modular Ramp Archetypes & Custom Park Builder**:
-  1. **Vert Half-Pipe** — Twin curved birch transitions and steel coping lips.
-  2. **Quarter-Pipe Deck** — Curved launch transition, top deck, and coping rail.
-  3. **Street Funbox & Rail** — Four-sided pyramid hip deck, A-frame street down-rail, and waxed concrete hubba ledge.
-  4. **Launch Kicker & Gap** — Concave launch ramp over a 2.6 m striped gap into a landing bank.
-  5. **Mega Spine Transfer** — Back-to-back curved transitions meeting at a grindable coping spine.
-  6. **Flow Wave & Rainbow Rail** — Speed pump roller, curved turnaround bank, and arching rainbow grind rail.
-- **Skate Physics, Tricks & Procedural Web Audio**: Carving, pushing, pumping transitions, vert launches, charge-and-release Ollies, Kickflips, Heelflips, 360 Pop Shuvits, Melon Grabs, mid-air 180–720 spins, magnetic rail/coping grinding with sparks, Manuals, combo multipliers, and zero-dependency procedural Web Audio SFX.
+- **Dual Play Modes (1-Click or `SELECT` / `D-Pad ↑↓` / `Tab`)**:
+  - **MR Park (Free-Roam)**: Six modular ramp archetypes (**Vert Half-Pipe**, **Quarter-Pipe Deck**, **Street Funbox & A-Frame Rail**, **Launch Kicker & Gap**, **Mega Spine Transfer**, and **Flow Wave & Rainbow Rail**), preset layouts, custom park builder, and WebXR floor anchoring + room scaling.
+  - **Endless 3D Side-Scroller**: Infinite procedural 3D street course streaming rolling pump hills, open urban pit gaps, 10-stair handrail sets, elevated high-reward Sky Rails, Rainbow Arch rails, rooftop mega drops, spinning Golden Skate Stars, distance/best-distance tracking, and Mixed Reality diorama treadmill mode.
+- **EvoFox One S Controller Mapping**:
+  - **Auto X-Input & Android D-Input HID Detection** + interactive live EvoFox One S schematic inside the Controller Hub.
+  - **Left Stick (`LS`)**: Carve & 360 Air Spins (MR Park) · Speed/Brake & Air Pitch / **Backflip / Frontflip** (Endless 3D).
+  - **Right Stick (`RS`)**: Ground Camera Orbit (Park) / **Manual & Nose Manual** (Endless 3D) · Mid-air **Flick-It Tricks** (`Left` Kickflip, `Right` Heelflip, `Down` 360 Pop Shuvit, `Up` Impossible, `Diagonal` 360 Treflip).
+  - **RT / LT Triggers**: Analog Push/Sprint & smoky **Powerslides**.
+  - **A / X / Y / B**: Ollie (charge & pop), Kickflip, Heelflip + Rail Grind Lock, 360 Pop Shuvit + Landing Revert (`X+B` = 360 Treflip).
+  - **RB / LB**: Melon Grab + Transition Pump / Tail Grab + Manual & Grind Lock.
+  - **L3 / R3 / SELECT / START**: Switch Stance (Regular ↔ Goofy +25% bonus) / Reset Camera / Toggle Endless 3D ↔ MR Park / Reset or Instant Restart.
+  - **Rear Paddles (`M1` / `M2`)**: Program `M1 → A` (Ollie) and `M2 → RB` (Grab/Pump) for effortless dual-stick Flick-It riding.
+- **Enhanced Physics & Stylized Skater**:
+  - Colorblock streetwear hoodie, hood collar & drawstrings, reflective shades, backwards snapback cap, baggy cargo denim, striped crew socks, vulcanized sneakers, and 7-ply maple deck.
+  - Interactive **Grind & Manual Balance Meter**, **Flow Heat (`1×` → `3× MAX`)** with dynamic speed FOV, slope-matched **Perfect Landings** with speed bursts, powerslides with smoke, and procedural Web Audio SFX.
 
 ## Running Locally
 
 ```bash
 npm install
-npm run dev
-```
-
-### Testing on a Mixed Reality Headset (Meta Quest / Android XR)
-
-WebXR (`immersive-ar`) and Web Bluetooth require a secure HTTPS context when accessed over a local network. Start Vite with self-signed HTTPS enabled:
-
-```bash
-npm run dev:https
-```
-
-Then open the printed `https://<your-lan-ip>:5173` URL in your headset's browser (accept the local dev certificate) and click **Enter Mixed Reality**.
-
-## Testing & Production Build
-
-```bash
-npm test      # Runs unit tests for ramp geometry, skate physics, grinding, and BLE packet parsing
-npm run build # Builds production bundle to dist/
+npm run dev        # Standard local dev
+npm run dev:https  # Self-signed HTTPS over LAN for headset testing
+npm test           # Run 7 automated unit tests (ramps, physics, endless chunks, EvoFox & BLE parsers)
+npm run build      # Build production bundle to dist/
 ```

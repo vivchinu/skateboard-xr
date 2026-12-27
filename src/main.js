@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createParkTextures } from './scene/textures.js';
 import { PARK_PRESETS, RAMP_CATALOG } from './scene/rampMath.js';
 import { SkateparkManager } from './scene/ramps.js';
+import { EndlessCourseManager } from './scene/endlessCourse.js';
 import { SkaterRig } from './scene/skaterRig.js';
 import { ParkEnvironment } from './scene/environment.js';
 import { SkatePhysics } from './physics/skatePhysics.js';
@@ -15,6 +16,7 @@ import { ControllerModalUI } from './ui/controllerModal.js';
 import { RampDrawerUI } from './ui/rampDrawer.js';
 
 const BEST_SCORE_STORAGE_KEY = 'skatexr_best_score_v1';
+const BEST_DIST_STORAGE_KEY = 'skatexr_best_dist_v1';
 const PRESET_CYCLE_ORDER = ['full_park', 'vert_arena', 'street_plaza', 'big_air'];
 
 class SkateXRApp {
@@ -38,35 +40,35 @@ class SkateXRApp {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.xr.enabled = true;
 
-    // 2. Scene, Camera & Unified Park Root (scales/moves cleanly in Mixed Reality)
+    // 2. Scene, Camera & Unified Park Root
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.08, 120);
-    this.camera.position.set(0, 4.6, 11.2);
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.08, 140);
+    this.camera.position.set(-11, 4.6, 0);
 
     this.parkRoot = new THREE.Group();
     this.parkRoot.name = 'skatepark-root';
     this.scene.add(this.parkRoot);
 
-    // 3. Procedural Textures, Environment, Ramps & Articulated Skater Rig
+    // 3. Procedural Textures, Environment, Free-Roam Park, Endless Side-Scroller Course & Skater Rig
     this.textures = createParkTextures();
     this.environment = new ParkEnvironment(this.scene, this.parkRoot, this.textures);
     this.parkManager = new SkateparkManager(this.parkRoot, this.textures);
+    this.endlessCourse = new EndlessCourseManager(this.parkRoot, this.textures);
 
     this.skaterRig = new SkaterRig(this.textures);
     this.parkRoot.add(this.skaterRig.root);
     this.parkRoot.add(this.skaterRig.particles.group);
 
-    // 4. Skate Physics & Procedural Audio
+    // 4. Dual-Mode Skate Physics & Procedural Audio
     this.physics = new SkatePhysics();
     this.sound = new SkateSoundEngine();
-    this._loadPersistedBestScore();
+    this._loadPersistedRecords();
 
-    // Load default multi-ramp Mixed Reality Skatepark
     const initialPreset = PARK_PRESETS.full_park;
     this.parkManager.loadPreset(initialPreset);
     this.physics.reset({ ...initialPreset.spawn, keepScore: true });
 
-    // 5. Input Hub (Web Bluetooth + Gamepad API + WebXR Controllers + Keyboard/Touch)
+    // 5. Input Hub (EvoFox One S + Web Bluetooth + WebXR Controllers + Keyboard/Touch)
     this.bluetooth = new BluetoothControllerManager();
     this.input = new UnifiedInputManager(this.bluetooth);
 
@@ -92,32 +94,56 @@ class SkateXRApp {
       xrManager: this.xrManager,
       notifications: this.notifications,
       onPresetLoaded: (preset) => {
+        if (this.physics.gameMode === 'sidescroller') this.setGameMode('freeroam', false);
         this.physics.reset({ ...preset.spawn, keepScore: true });
         this._syncQuickRampChips();
       },
       onSkaterReset: (spawn) => {
+        if (this.physics.gameMode === 'sidescroller') this.setGameMode('freeroam', false);
         this.physics.reset({ ...spawn, keepScore: true });
         this._syncQuickRampChips();
       },
     });
 
-    // Desktop chase camera orbit controls (pointer drag lets you inspect ramps at any angle)
+    // Camera Orbit & Dynamic FOV state
     this._camOrbitYaw = 0;
-    this._camOrbitPitch = 0.36;
+    this._camOrbitPitch = 0.34;
     this._camDistance = 6.2;
-    this._camLookPos = new THREE.Vector3(0, 1, 3.5);
+    this._camLookPos = new THREE.Vector3(-4, 1, 0);
     this._dragging = false;
     this._lastPointer = { x: 0, y: 0 };
+    this._mrAnchorBaseX = 0;
 
     // HUD DOM elements
     this.hudScore = document.getElementById('hud-score');
     this.hudBest = document.getElementById('hud-best');
     this.hudSpeed = document.getElementById('hud-speed');
+    this.hudFlow = document.getElementById('hud-flow');
+    this.hudDistanceWrap = document.getElementById('hud-distance-wrap');
+    this.hudDistanceDiv = document.getElementById('hud-distance-div');
+    this.hudDistance = document.getElementById('hud-distance');
+    this.hudStars = document.getElementById('hud-stars');
+    this.hudBestDist = document.getElementById('hud-best-distance');
+
     this.comboBanner = document.getElementById('combo-banner');
     this.comboTricks = document.getElementById('combo-tricks');
     this.comboPoints = document.getElementById('combo-points');
     this.ollieWrap = document.getElementById('ollie-meter-wrap');
     this.ollieFill = document.getElementById('ollie-fill');
+    this.balanceWrap = document.getElementById('balance-meter-wrap');
+    this.balanceLabel = document.getElementById('balance-label');
+    this.balanceNeedle = document.getElementById('balance-needle');
+
+    this.endlessCard = document.getElementById('endless-gameover-card');
+    this.endlessMainText = document.getElementById('endless-summary-main');
+    this.endlessSubText = document.getElementById('endless-summary-sub');
+    this.quickRampBar = document.getElementById('quick-ramp-bar');
+    this.endlessQuickBar = document.getElementById('endless-quick-bar');
+    this.btnModeFreeroam = document.getElementById('btn-mode-freeroam');
+    this.btnModeSide = document.getElementById('btn-mode-sidescroller');
+    this.btnOpenRamps = document.getElementById('btn-open-ramps');
+    this.btnToggleStance = document.getElementById('btn-toggle-stance');
+
     this.controlHintBar = document.getElementById('control-hint-bar');
     this.enterMrBtn = document.getElementById('btn-enter-mr');
     this.enterMrLabel = document.getElementById('btn-enter-mr-label');
@@ -127,35 +153,36 @@ class SkateXRApp {
 
     this._bannerHoldUntil = 0;
     this._lastTime = 0;
-    this._lastHintSource = '';
+    this._lastHintKey = '';
 
     this._wirePhysicsEvents();
-    this._wireToolbarAndQuickBar();
+    this._wireModeAndToolbar();
     this._wireVirtualPad();
     this._wireCameraDrag();
     this._wireXRState();
     this._unlockAudioOnFirstGesture();
 
-    // Detect WebXR capabilities & start render loop
     this.xrManager.detectCapabilities();
     window.addEventListener('resize', () => this._onResize());
     this.renderer.setAnimationLoop((time, frame) => this._tick(time, frame));
   }
 
-  _loadPersistedBestScore() {
+  _loadPersistedRecords() {
     try {
-      const saved = Number(localStorage.getItem(BEST_SCORE_STORAGE_KEY) || 0);
-      if (saved > 0) this.physics.setBestScore(saved);
+      const bestScore = Number(localStorage.getItem(BEST_SCORE_STORAGE_KEY) || 0);
+      const bestDistance = Number(localStorage.getItem(BEST_DIST_STORAGE_KEY) || 0);
+      this.physics.setPersistedRecords({ bestScore, bestDistance });
     } catch {
-      // Ignore storage access errors
+      // ignore storage restrictions
     }
   }
 
-  _saveBestScore(best) {
+  _saveRecords() {
     try {
-      localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(Math.round(best)));
+      localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(Math.round(this.physics.state.bestScore)));
+      localStorage.setItem(BEST_DIST_STORAGE_KEY, String(Math.round(this.physics.state.bestDistance)));
     } catch {
-      // Ignore
+      // ignore
     }
   }
 
@@ -167,6 +194,68 @@ class SkateXRApp {
     };
     window.addEventListener('pointerdown', unlock, { passive: true });
     window.addEventListener('keydown', unlock, { passive: true });
+  }
+
+  /**
+   * Switch seamlessly between Free-Roam MR Skatepark and Endless 3D Side-Scroller!
+   */
+  setGameMode(mode, announce = true) {
+    const target = mode === 'sidescroller' ? 'sidescroller' : 'freeroam';
+    const isSide = target === 'sidescroller';
+    const isMR = this.xrManager.mode === 'immersive-ar' || this.xrManager.mode === 'mr-camera';
+
+    this.physics.setGameMode(target);
+    this.parkManager.rampsContainer.visible = !isSide;
+    this.environment.studioGroup.visible = !isSide && !isMR;
+    this.endlessCourse.setActive(isSide, isMR);
+
+    if (this.endlessCard) this.endlessCard.hidden = true;
+    if (this.hudDistanceWrap) this.hudDistanceWrap.hidden = !isSide;
+    if (this.hudDistanceDiv) this.hudDistanceDiv.hidden = !isSide;
+    if (this.quickRampBar) this.quickRampBar.hidden = isSide;
+    if (this.endlessQuickBar) this.endlessQuickBar.hidden = !isSide;
+    if (this.btnOpenRamps) this.btnOpenRamps.hidden = isSide;
+
+    this.btnModeFreeroam?.classList.toggle('is-active', !isSide);
+    this.btnModeFreeroam?.setAttribute('aria-pressed', String(!isSide));
+    this.btnModeSide?.classList.toggle('is-active', isSide);
+    this.btnModeSide?.setAttribute('aria-pressed', String(isSide));
+
+    if (isSide) {
+      this.rampDrawer.close();
+      this._mrAnchorBaseX = this.parkRoot.position.x;
+      this.endlessCourse.reset();
+      this.physics.reset({ x: 0, z: 0, yaw: Math.PI / 2, keepScore: false });
+      this.camera.position.set(3.5, 3.4, 11.2);
+      this._camLookPos.set(4.0, 1.2, 0);
+      if (announce) {
+        this.notifications.show(
+          'Endless 3D Side-Scroller! Use A to Ollie, LS to pitch/Backflip, RS to Flick-It tricks & Manual!',
+          { variant: 'success', durationMs: 3600 }
+        );
+      }
+    } else {
+      if (this.xrManager.mode === 'immersive-ar') {
+        this.parkRoot.position.x = this._mrAnchorBaseX;
+      } else {
+        this.parkRoot.position.set(0, 0, 0);
+      }
+      this._resetSkaterToActivePark();
+      if (announce) {
+        this.notifications.show('Returned to Free-Roam MR Skatepark (all 6 ramp styles).', {
+          variant: 'info',
+          durationMs: 2400,
+        });
+      }
+    }
+
+    this._lastHintKey = '';
+  }
+
+  _restartEndlessRun() {
+    if (this.endlessCard) this.endlessCard.hidden = true;
+    this.endlessCourse.reset();
+    this.physics.reset({ x: 0, z: 0, yaw: Math.PI / 2, keepScore: false });
   }
 
   _wirePhysicsEvents() {
@@ -184,10 +273,32 @@ class SkateXRApp {
           break;
         case 'flip':
           this.sound.playFlip();
-          this.input.triggerHaptics(0.22, 45, xrSess);
+          this.input.triggerHaptics(0.24, 50, xrSess);
           break;
         case 'grindStart':
           this.input.triggerHaptics(0.38, 120, xrSess);
+          break;
+        case 'powerslide':
+          this.input.triggerHaptics(0.2 * (payload.intensity || 0.5), 40, xrSess);
+          break;
+        case 'perfectLanding':
+          this.sound.playPerfectLanding();
+          this.skaterRig.emitGoldenBurst(payload.x, payload.y, payload.z);
+          this.input.triggerHaptics(0.5, 110, xrSess);
+          break;
+        case 'star':
+          this.sound.playStarPickup();
+          this.input.triggerHaptics(0.2, 40, xrSess);
+          this._saveRecords();
+          break;
+        case 'stance':
+          if (this.btnToggleStance) {
+            this.btnToggleStance.textContent = `Stance: ${payload.stance === 'goofy' ? 'Goofy (Switch)' : 'Regular'}`;
+          }
+          this.notifications.show(
+            payload.stance === 'goofy' ? 'Switch Stance (Goofy) — +25% Trick Bonus!' : 'Regular Stance',
+            { variant: 'info', durationMs: 1800 }
+          );
           break;
         case 'land':
           this.sound.playLand(payload.impact || 1);
@@ -195,19 +306,40 @@ class SkateXRApp {
           break;
         case 'bank':
           this.sound.playComboBank();
-          this._saveBestScore(this.physics.state.bestScore);
+          this._saveRecords();
           this._showComboBanner('banked', payload.summary, `+${payload.points.toLocaleString()} PTS`, 1800);
           break;
         case 'bail':
           this.sound.playBail();
           this.input.triggerHaptics(0.9, 240, xrSess);
-          this._showComboBanner('bail', `BAIL · ${payload.reason}`, 'Combo Dropped', 1300);
+          this._saveRecords();
+          this._showComboBanner('bail', `BAIL · ${payload.reason}`, 'Combo Dropped', 1400);
+          if (this.physics.gameMode === 'sidescroller' && payload.endlessRunOver && this.endlessCard) {
+            const st = this.physics.state;
+            if (this.endlessMainText) {
+              this.endlessMainText.textContent = `${st.distance} m · ${Math.round(st.score).toLocaleString()} PTS`;
+            }
+            if (this.endlessSubText) {
+              this.endlessSubText.textContent = `Best Distance: ${st.bestDistance} m · ★ ${st.starsCollected} Stars`;
+            }
+            this.endlessCard.hidden = false;
+          }
+          break;
+        case 'endlessRestartRequest':
+          this._restartEndlessRun();
           break;
       }
     });
   }
 
-  _wireToolbarAndQuickBar() {
+  _wireModeAndToolbar() {
+    this.btnModeFreeroam?.addEventListener('click', () => this.setGameMode('freeroam'));
+    this.btnModeSide?.addEventListener('click', () => this.setGameMode('sidescroller'));
+
+    document.getElementById('btn-endless-retry')?.addEventListener('click', () => this._restartEndlessRun());
+    document.getElementById('btn-endless-restart')?.addEventListener('click', () => this._restartEndlessRun());
+    this.btnToggleStance?.addEventListener('click', () => this.physics.toggleStance());
+
     // Enter / Exit Mixed Reality button
     this.enterMrBtn?.addEventListener('click', async () => {
       if (this.xrManager.session || this.xrManager.mode === 'mr-camera') {
@@ -219,7 +351,8 @@ class SkateXRApp {
       if (this.xrManager.arSupported) {
         const res = await this.xrManager.startXRSession('immersive-ar');
         if (res.ok) {
-          this.notifications.show('Entered Mixed Reality! Pair a Bluetooth controller or use XR sticks to skate.', {
+          this._mrAnchorBaseX = this.parkRoot.position.x;
+          this.notifications.show('Entered Mixed Reality! Use your EvoFox One S or XR controllers to shred.', {
             variant: 'success',
           });
         } else {
@@ -229,23 +362,18 @@ class SkateXRApp {
         const res = await this.xrManager.startXRSession('immersive-vr');
         if (!res.ok) this.notifications.show(res.reason, { variant: 'warning' });
       } else {
-        // On desktop browsers without a WebXR headset, toggle camera MR passthrough preview or explain clearly
         const res = await this.xrManager.toggleCameraPreview(this.cameraVideoEl);
         if (res.ok && res.active) {
-          this.notifications.show(
-            'Camera Mixed Reality Preview active! Open on Meta Quest or AR-capable Android Chrome for full 6DoF WebXR.',
-            { variant: 'success' }
-          );
+          this.notifications.show('Camera Mixed Reality Preview active!', { variant: 'success' });
         } else {
           this.notifications.show(
-            'WebXR Mixed Reality requires a headset (Meta Quest 3/2, Android XR) or ARCore Chrome over HTTPS. Play right here in 3D Studio mode!',
-            { variant: 'info', durationMs: 5200 }
+            'WebXR Mixed Reality runs on headsets (Meta Quest / Android XR) or ARCore Chrome. Enjoy full 3D & Endless Side-Scroller right here!',
+            { variant: 'info', durationMs: 4800 }
           );
         }
       }
     });
 
-    // Camera MR Preview Toggle button
     this.cameraMrBtn?.addEventListener('click', async () => {
       const res = await this.xrManager.toggleCameraPreview(this.cameraVideoEl);
       if (res.ok) {
@@ -258,7 +386,6 @@ class SkateXRApp {
       }
     });
 
-    // Audio Mute toggle
     const audioBtn = document.getElementById('btn-toggle-audio');
     const iconOn = document.getElementById('icon-audio-on');
     const iconOff = document.getElementById('icon-audio-off');
@@ -271,13 +398,15 @@ class SkateXRApp {
       if (iconOff) iconOff.hidden = !muted;
     });
 
-    // Reset Skater button
     document.getElementById('btn-reset-skater')?.addEventListener('click', () => {
-      this._resetSkaterToActivePark();
-      this.notifications.show('Skater reset to launch line.', { variant: 'info', durationMs: 1800 });
+      if (this.physics.gameMode === 'sidescroller') {
+        this._restartEndlessRun();
+      } else {
+        this._resetSkaterToActivePark();
+      }
+      this.notifications.show('Skater reset.', { variant: 'info', durationMs: 1600 });
     });
 
-    // Virtual Controller Toggle
     const touchBtn = document.getElementById('btn-toggle-touch');
     const vpad = document.getElementById('virtual-pad');
     touchBtn?.addEventListener('click', () => {
@@ -287,7 +416,6 @@ class SkateXRApp {
       touchBtn.setAttribute('aria-pressed', String(show));
     });
 
-    // MR Session Quick Bar buttons
     document.getElementById('btn-mr-place')?.addEventListener('click', () => {
       const placing = this.xrManager.togglePlacementMode();
       this.notifications.show(
@@ -307,8 +435,7 @@ class SkateXRApp {
       this.xrManager.endSession();
     });
 
-    // Quick Ramp Bar (bottom-left instant 1-tap ramp & park switcher)
-    document.querySelectorAll('.quick-chip').forEach((chip) => {
+    document.querySelectorAll('.quick-chip[data-quick-park], .quick-chip[data-quick-ramp]').forEach((chip) => {
       chip.addEventListener('click', () => {
         const parkId = chip.dataset.quickPark;
         const rampType = chip.dataset.quickRamp;
@@ -339,7 +466,7 @@ class SkateXRApp {
 
   _syncQuickRampChips() {
     const activePreset = this.parkManager.activePresetId;
-    document.querySelectorAll('.quick-chip').forEach((chip) => {
+    document.querySelectorAll('.quick-chip[data-quick-park], .quick-chip[data-quick-ramp]').forEach((chip) => {
       const isMatch =
         (chip.dataset.quickPark && chip.dataset.quickPark === activePreset) ||
         (chip.dataset.quickRamp && `solo_${chip.dataset.quickRamp}` === activePreset);
@@ -352,7 +479,7 @@ class SkateXRApp {
     document.querySelectorAll('[data-vpad]').forEach((btn) => {
       const name = btn.dataset.vpad;
       const val = Number(btn.dataset.val);
-      const isAxis = name === 'steer' || name === 'throttle';
+      const isAxis = name === 'steer' || name === 'throttle' || name === 'brake';
 
       const press = (e) => {
         e.preventDefault();
@@ -375,14 +502,14 @@ class SkateXRApp {
 
   _wireCameraDrag() {
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (this.xrManager.session) return;
+      if (this.xrManager.session || this.physics.gameMode === 'sidescroller') return;
       this._dragging = true;
       this._lastPointer.x = e.clientX;
       this._lastPointer.y = e.clientY;
     });
 
     window.addEventListener('pointermove', (e) => {
-      if (!this._dragging || this.xrManager.session) return;
+      if (!this._dragging || this.xrManager.session || this.physics.gameMode === 'sidescroller') return;
       const dx = e.clientX - this._lastPointer.x;
       const dy = e.clientY - this._lastPointer.y;
       this._lastPointer.x = e.clientX;
@@ -407,6 +534,14 @@ class SkateXRApp {
 
   _wireXRState() {
     this.xrManager.onChange((xr) => {
+      const isMR = xr.mode === 'immersive-ar' || xr.mode === 'mr-camera';
+      const isSide = this.physics.gameMode === 'sidescroller';
+      this.endlessCourse.setSceneryVisible(!isMR);
+      this.environment.studioGroup.visible = !isMR && !isSide;
+      if (xr.mode === 'immersive-ar') {
+        this._mrAnchorBaseX = this.parkRoot.position.x;
+      }
+
       if (this.enterMrLabel) {
         if (xr.mode === 'immersive-ar' || xr.mode === 'immersive-vr') {
           this.enterMrLabel.textContent = 'Exit Mixed Reality';
@@ -421,9 +556,7 @@ class SkateXRApp {
         }
       }
 
-      if (this.mrSessionBar) {
-        this.mrSessionBar.hidden = xr.mode !== 'immersive-ar';
-      }
+      if (this.mrSessionBar) this.mrSessionBar.hidden = xr.mode !== 'immersive-ar';
 
       if (this.mrScaleCycleBtn) {
         const preset = MR_SCALE_PRESETS.find((p) => p.id === xr.scalePresetId) || MR_SCALE_PRESETS[1];
@@ -441,11 +574,12 @@ class SkateXRApp {
     if (preset) {
       this.physics.reset({ ...preset.spawn, keepScore: true });
     } else {
-      this.physics.reset({ x: 0, z: 3.5, yaw: 0, keepScore: true });
+      this.physics.reset({ x: -5.6, z: 0, yaw: Math.PI / 2, keepScore: true });
     }
   }
 
   _cycleParkPreset(direction) {
+    if (this.physics.gameMode === 'sidescroller') return;
     const idx = PRESET_CYCLE_ORDER.indexOf(this.parkManager.activePresetId);
     const nextIdx = (idx + direction + PRESET_CYCLE_ORDER.length) % PRESET_CYCLE_ORDER.length;
     const preset = PARK_PRESETS[PRESET_CYCLE_ORDER[nextIdx]];
@@ -459,13 +593,43 @@ class SkateXRApp {
     this.comboBanner.dataset.state = state;
     if (this.comboTricks) this.comboTricks.textContent = tricksText;
     if (this.comboPoints) this.comboPoints.textContent = pointsText;
-    if (holdMs > 0) {
-      this._bannerHoldUntil = performance.now() + holdMs;
-    }
+    if (holdMs > 0) this._bannerHoldUntil = performance.now() + holdMs;
   }
 
-  _updateDesktopCamera(state, dt) {
-    // Smooth follow behind skater + optional user orbit offset
+  _updateDesktopCamera(state, snap, dt) {
+    // Dynamic Flow FOV punch (56 -> 65 deg at high speed/flow!)
+    const targetFov = 56 + Math.min(9, Math.max(0, state.speed - 6) * 0.75 + (state.flowLevel - 1) * 1.8);
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (this.physics.gameMode === 'sidescroller') {
+      // Sweeping 3D side-scroller camera looking slightly ahead so incoming gaps & sky-rails are crystal clear!
+      const lookAhead = 3.2 + Math.min(2.6, state.speed * 0.16);
+      const desiredCamPos = new THREE.Vector3(
+        state.x + lookAhead - 0.6,
+        Math.max(2.6, state.y + 3.0),
+        10.2 + Math.min(2.4, state.speed * 0.12)
+      );
+      this.camera.position.lerp(desiredCamPos, 1 - Math.exp(-7.5 * dt));
+
+      const desiredLook = new THREE.Vector3(state.x + lookAhead, Math.max(0.9, state.y + 1.05), 0);
+      this._camLookPos.lerp(desiredLook, 1 - Math.exp(-9.5 * dt));
+      this.camera.lookAt(this._camLookPos);
+      return;
+    }
+
+    // Free-Roam MR Park Chase Camera + EvoFox Right-Stick smooth ground orbit!
+    if (state.grounded && Math.hypot(snap.rightStickX, snap.rightStickY) > 0.12) {
+      this._camOrbitYaw -= snap.rightStickX * 2.1 * dt;
+      this._camOrbitPitch = Math.max(0.16, Math.min(1.05, this._camOrbitPitch - snap.rightStickY * 1.4 * dt));
+    }
+    if (snap.cameraResetPressed) {
+      this._camOrbitYaw = 0;
+      this._camOrbitPitch = 0.34;
+    }
+
     const targetYaw = state.yaw + this._camOrbitYaw;
     const horizDist = Math.cos(this._camOrbitPitch) * this._camDistance;
     const vertDist = Math.sin(this._camOrbitPitch) * this._camDistance + 1.05;
@@ -476,8 +640,7 @@ class SkateXRApp {
       state.z - Math.cos(targetYaw) * horizDist
     );
 
-    const smooth = 1 - Math.exp(-6.5 * dt);
-    this.camera.position.lerp(desiredCamPos, smooth);
+    this.camera.position.lerp(desiredCamPos, 1 - Math.exp(-6.5 * dt));
 
     const desiredLook = new THREE.Vector3(
       state.x + Math.sin(state.yaw) * 1.1,
@@ -493,58 +656,106 @@ class SkateXRApp {
     if (this.hudBest) this.hudBest.textContent = Math.round(state.bestScore).toLocaleString();
     if (this.hudSpeed) this.hudSpeed.innerHTML = `${state.speed.toFixed(1)} <small>m/s</small>`;
 
-    // Ollie charge bar
+    if (this.hudFlow) {
+      this.hudFlow.textContent = state.flowLevel === 3 ? '3× MAX' : `${state.flowLevel}×`;
+      this.hudFlow.dataset.level = String(state.flowLevel);
+    }
+
+    if (this.physics.gameMode === 'sidescroller') {
+      if (this.hudDistance) this.hudDistance.innerHTML = `${state.distance} <small>m</small>`;
+      if (this.hudStars) this.hudStars.textContent = String(state.starsCollected);
+      if (this.hudBestDist) this.hudBestDist.textContent = `${state.bestDistance}m`;
+    }
+
+    // Ollie Charge Bar
     if (this.ollieWrap && this.ollieFill) {
       const charging = state.ollieCharge > 0.04;
       this.ollieWrap.hidden = !charging;
-      if (charging) {
-        this.ollieFill.style.width = `${Math.round(state.ollieCharge * 100)}%`;
+      if (charging) this.ollieFill.style.width = `${Math.round(state.ollieCharge * 100)}%`;
+    }
+
+    // Interactive Rail & Manual Balance Gauge
+    if (this.balanceWrap && this.balanceNeedle) {
+      const balancing = state.grinding || Boolean(state.manual);
+      this.balanceWrap.hidden = !balancing;
+      if (balancing) {
+        if (this.balanceLabel) {
+          this.balanceLabel.textContent = state.grinding
+            ? state.grindStyle
+            : state.manual === 'nose'
+              ? 'Nose Manual'
+              : 'Manual';
+        }
+        const pct = 50 + Math.max(-1, Math.min(1, state.balanceMeter)) * 46;
+        this.balanceNeedle.style.left = `${pct.toFixed(1)}%`;
       }
     }
 
-    // Live active combo banner
+    // Active Combo Banner
     const now = performance.now();
     if (state.comboTricks.length > 0) {
       const summary = state.comboTricks.slice(-4).join(' + ');
-      const pts = `${Math.round(state.comboPoints).toLocaleString()} × ${state.comboMultiplier}`;
+      const pts = `${Math.round(state.comboPoints).toLocaleString()} × ${state.comboMultiplier}${state.flowLevel > 1 ? ` × ${state.flowLevel}F` : ''}`;
       this._showComboBanner('active', summary, pts, 0);
     } else if (now > this._bannerHoldUntil && this.comboBanner) {
       this.comboBanner.dataset.state = 'idle';
     }
 
-    // Adapt bottom control hint bar automatically to Bluetooth Gamepad / XR / Keyboard
-    if (this.controlHintBar && inputSnap.activeSource !== this._lastHintSource) {
-      this._lastHintSource = inputSnap.activeSource;
+    // Contextual bottom hint strip synced to Mode + Active Controller (EvoFox One S / XR / Keyboard)
+    const hintKey = `${this.physics.gameMode}:${inputSnap.activeSource}`;
+    if (this.controlHintBar && hintKey !== this._lastHintKey) {
+      this._lastHintKey = hintKey;
+      const isSide = this.physics.gameMode === 'sidescroller';
+
       if (inputSnap.activeSource === 'gamepad' || inputSnap.activeSource === 'bluetooth') {
-        this.controlHintBar.innerHTML = `
-          <span><kbd>L-Stick</kbd> Ride</span>
-          <span><kbd>A</kbd> Ollie</span>
-          <span><kbd>X</kbd> Kickflip</span>
-          <span><kbd>Y</kbd> Heelflip/Grind</span>
-          <span><kbd>B</kbd> 360 Shuvit</span>
-          <span><kbd>RB</kbd> Grab/Pump</span>
-          <span><kbd>D-Pad</kbd> Ramps</span>
-        `;
+        this.controlHintBar.innerHTML = isSide
+          ? `
+            <span><kbd>RT</kbd>/<kbd>LT</kbd> Sprint/Slide</span>
+            <span><kbd>A</kbd> Ollie</span>
+            <span><kbd>LS</kbd> Pitch/Backflip</span>
+            <span><kbd>RS</kbd> Flick Tricks &amp; Manual</span>
+            <span><kbd>X</kbd>/<kbd>Y</kbd>/<kbd>B</kbd> Flips &amp; Grind</span>
+            <span><kbd>RB</kbd> Grab/Pump</span>
+            <span><kbd>SELECT</kbd> MR Park</span>
+          `
+          : `
+            <span><kbd>LS</kbd> Carve</span>
+            <span><kbd>RT</kbd>/<kbd>LT</kbd> Push/Slide</span>
+            <span><kbd>A</kbd> Ollie</span>
+            <span><kbd>RS</kbd> Cam &amp; Flick Tricks</span>
+            <span><kbd>X</kbd>/<kbd>Y</kbd>/<kbd>B</kbd> Flips</span>
+            <span><kbd>RB</kbd>/<kbd>LB</kbd> Grab/Manual</span>
+            <span><kbd>SELECT</kbd> Endless 3D</span>
+          `;
       } else if (inputSnap.activeSource === 'xr') {
         this.controlHintBar.innerHTML = `
           <span><kbd>Stick</kbd> Ride</span>
           <span><kbd>R-Trig</kbd> Ollie</span>
-          <span><kbd>A/X</kbd> Flip Tricks</span>
-          <span><kbd>B</kbd> Shuvit</span>
-          <span><kbd>R-Grip</kbd> Grab</span>
+          <span><kbd>A/X/B</kbd> Flip Tricks</span>
+          <span><kbd>R-Grip</kbd> Grab/Pump</span>
           <span><kbd>L-Trig</kbd> Grind</span>
+          <span><kbd>Y</kbd> Endless 3D</span>
         `;
       } else {
-        this.controlHintBar.innerHTML = `
-          <span><kbd>WASD</kbd> Ride</span>
-          <span><kbd>Space</kbd> Ollie</span>
-          <span><kbd>J</kbd> Kickflip</span>
-          <span><kbd>K</kbd> Heelflip</span>
-          <span><kbd>L</kbd> 360 Shuvit</span>
-          <span><kbd>E</kbd> Grab</span>
-          <span><kbd>F</kbd> Grind</span>
-          <span><kbd>Shift</kbd> Pump</span>
-        `;
+        this.controlHintBar.innerHTML = isSide
+          ? `
+            <span><kbd>A</kbd>/<kbd>D</kbd> Slide/Sprint &amp; Air Flip</span>
+            <span><kbd>Space</kbd> Ollie</span>
+            <span><kbd>J</kbd>/<kbd>K</kbd>/<kbd>L</kbd>/<kbd>U</kbd> Flips</span>
+            <span><kbd>E</kbd> Grab</span>
+            <span><kbd>F</kbd> Grind</span>
+            <span><kbd>M</kbd> Manual</span>
+            <span><kbd>Tab</kbd> MR Park</span>
+          `
+          : `
+            <span><kbd>WASD</kbd> Ride</span>
+            <span><kbd>Space</kbd> Ollie</span>
+            <span><kbd>J</kbd>/<kbd>K</kbd>/<kbd>L</kbd>/<kbd>U</kbd> Flips</span>
+            <span><kbd>E</kbd> Grab</span>
+            <span><kbd>F</kbd> Grind</span>
+            <span><kbd>M</kbd> Manual</span>
+            <span><kbd>Tab</kbd> Endless 3D</span>
+          `;
       }
     }
   }
@@ -552,34 +763,70 @@ class SkateXRApp {
   _tick(time, frame) {
     const dt = this._lastTime ? Math.min(0.05, (time - this._lastTime) / 1000) : 1 / 60;
     this._lastTime = time;
+    const timeSec = time * 0.001;
+    const isSide = this.physics.gameMode === 'sidescroller';
 
-    // 1. Poll unified input (Bluetooth BLE + Gamepad API + XR controllers + Keyboard + Touch)
-    const snap = this.input.poll(this.xrManager.session);
+    // 1. Poll Unified Input (EvoFox One S + BLE + XR + Keyboard + Touch)
+    const snap = this.input.poll(this.xrManager.session, !this.physics.state.grounded);
 
-    // Quick controller shortcuts (Reset skater / Switch ramp preset via D-Pad or [ ])
-    if (snap.resetPressed) this._resetSkaterToActivePark();
+    // Quick Mode & Reset Shortcuts
+    if (snap.modeTogglePressed) {
+      this.setGameMode(isSide ? 'freeroam' : 'sidescroller');
+    }
+    if (snap.resetPressed) {
+      if (isSide) this._restartEndlessRun();
+      else this._resetSkaterToActivePark();
+    }
     if (snap.nextPresetPressed) this._cycleParkPreset(1);
     if (snap.prevPresetPressed) this._cycleParkPreset(-1);
 
-    // 2. Step skateboard physics
-    const state = this.physics.step(dt, snap, this.parkManager.ramps, this.parkManager.rails);
+    // 2. Step Physics against either Free-Roam MR Park OR Procedural Endless Side-Scroller Course!
+    let state;
+    if (isSide) {
+      this.endlessCourse.update(this.physics.state.x, dt, timeSec);
+      state = this.physics.step(dt, snap, {
+        sampleSurface: (x) => this.endlessCourse.math.sampleSurface(x),
+        rails: this.endlessCourse.math.rails,
+      });
 
-    // 3. Update articulated 3D skater rig + grind sparks + continuous audio
+      // Collect glowing Golden Skate Stars!
+      const picked = this.endlessCourse.math.collectStarsNear(state.x, state.y, state.z, 1.05);
+      if (picked.length > 0) {
+        this.endlessCourse.hideCollectedStars(picked);
+        this.physics.addStarBonus(picked.length);
+        this.skaterRig.emitGoldenBurst(state.x, state.y + 0.5, state.z);
+      }
+
+      // Move sun light along with skater so shadows stay razor-sharp endlessly!
+      this.environment.sunLight.position.set(state.x + 10, 22, 12);
+      this.environment.sunLight.target.position.set(state.x + 2, 0, 0);
+
+      // In WebXR Mixed Reality, stream the endless 3D track past the user like a living diorama!
+      if (this.xrManager.mode === 'immersive-ar' && !this.xrManager.placingMode) {
+        this.parkRoot.position.x = this._mrAnchorBaseX - state.x * this.parkRoot.scale.x;
+      }
+    } else {
+      this.environment.sunLight.position.set(12, 22, 10);
+      this.environment.sunLight.target.position.set(0, 0, 0);
+      state = this.physics.step(dt, snap, this.parkManager.ramps, this.parkManager.rails);
+    }
+
+    // 3. Update Articulated 3D Skater Rig, VFX Particles & Procedural Audio
     this.skaterRig.updateFromPhysics(state, dt);
     this.sound.updateContinuous(state);
 
-    // 4. Update WebXR hit-test reticle or desktop smooth chase camera
+    // 4. Update WebXR Hit-Test Reticle OR Desktop Chase / Side-Scroller Camera
     if (this.xrManager.session) {
       this.xrManager.updateXRFrame(frame);
     } else {
-      this._updateDesktopCamera(state, dt);
+      this._updateDesktopCamera(state, snap, dt);
     }
 
-    // 5. Update HUD & Controller modal live stick visualizer
+    // 5. Update HUD & EvoFox One S Live Controller Visualizer
     this._updateHUD(state, snap);
     this.controllerModal.updateLiveVisualizer(snap);
 
-    // 6. Render frame
+    // 6. Render Frame
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -591,5 +838,4 @@ class SkateXRApp {
   }
 }
 
-// Bootstrap app when DOM is ready
 window.skateXRApp = new SkateXRApp();

@@ -115,16 +115,20 @@ export class SkateSoundEngine {
     this._rollGain.gain.setTargetAtTime(targetRoll, now, 0.05);
     this._rollFilter.frequency.setTargetAtTime(targetFreq, now, 0.06);
 
-    // Rail grind metallic shimmer
-    const targetGrind = state.grinding ? 0.14 + speedNorm * 0.08 : 0;
+    // Rail grind metallic shimmer OR urethane powerslide screech
+    const targetGrind = state.grinding
+      ? 0.14 + speedNorm * 0.08
+      : state.powersliding && state.speed > 2.2
+        ? 0.09 + speedNorm * 0.06
+        : 0;
+    const targetGrindFreq = state.grinding ? 2100 + speedNorm * 1400 : 1250 + speedNorm * 550;
     this._grindGain.gain.setTargetAtTime(targetGrind, now, 0.025);
-    this._grindFilter.frequency.setTargetAtTime(2100 + speedNorm * 1400, now, 0.05);
+    this._grindFilter.frequency.setTargetAtTime(targetGrindFreq, now, 0.05);
   }
 
   playOllie() {
     if (!this._canPlay()) return;
     const now = this.ctx.currentTime;
-    // Crisp maple tail snap (short pitch drop + noise click)
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'triangle';
@@ -193,7 +197,7 @@ export class SkateSoundEngine {
   playComboBank() {
     if (!this._canPlay()) return;
     const now = this.ctx.currentTime;
-    const notes = [523.25, 659.25, 783.99]; // C5 - E5 - G5 crisp major triad
+    const notes = [523.25, 659.25, 783.99];
     notes.forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -207,6 +211,42 @@ export class SkateSoundEngine {
       gain.connect(this.ctx.destination);
       osc.start(start);
       osc.stop(start + 0.24);
+    });
+  }
+
+  playStarPickup() {
+    if (!this._canPlay()) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(1318.5, now + 0.09);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  }
+
+  playPerfectLanding() {
+    if (!this._canPlay()) return;
+    const now = this.ctx.currentTime;
+    const notes = [440, 659.25, 880, 1174.66];
+    notes.forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      const start = now + idx * 0.035;
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.09, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.18);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.2);
     });
   }
 

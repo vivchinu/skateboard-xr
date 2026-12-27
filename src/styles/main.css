@@ -363,7 +363,8 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 10px;
+  margin-bottom: auto;
   pointer-events: none;
 }
 
@@ -1335,14 +1336,277 @@ dialog[open]::backdrop {
   .modal-dialog,
   .ramp-drawer,
   .ramp-card,
-  .toast-item {
+  .toast-item,
+  .mode-switcher,
+  .endless-card {
     border: 2px solid ButtonText;
     box-shadow: none;
   }
 
   .quick-chip.is-active,
   .preset-chip.is-active,
-  .scale-chip.is-active {
+  .scale-chip.is-active,
+  .mode-tab.is-active {
     outline: 2px solid Highlight;
+  }
+}
+
+/* ==========================================================================
+   Mode Switcher (MR Park <-> Endless 3D Side-Scroller), Flow & Balance HUD
+   ========================================================================== */
+
+.mode-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 3px;
+  background: var(--surface-paper);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.mode-tab {
+  min-block-size: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.mode-tab:hover {
+  color: var(--text-primary);
+}
+
+.mode-tab.is-active {
+  background: var(--surface-ink);
+  color: var(--text-on-dark);
+}
+
+.flow-badge[data-level='2'] {
+  color: var(--accent-teal);
+}
+
+.flow-badge[data-level='3'] {
+  color: var(--accent-orange);
+}
+
+.balance-meter-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(23, 28, 36, 0.9);
+  color: var(--text-on-dark);
+  box-shadow: var(--shadow-sm);
+}
+
+.balance-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #00d9a5;
+}
+
+.balance-track {
+  position: relative;
+  width: 132px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, #dc2626 0%, #f59e0b 24%, #00b894 50%, #f59e0b 76%, #dc2626 100%);
+}
+
+.balance-center-tick {
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  background: #ffffff;
+  transform: translateX(-50%);
+}
+
+.balance-needle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #171c24;
+  transform: translate(-50%, -50%);
+  will-change: left;
+}
+
+.endless-card {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 16px 24px;
+  border-radius: var(--radius-lg);
+  background: rgba(23, 28, 36, 0.94);
+  color: var(--text-on-dark);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: var(--shadow-lg);
+}
+
+.endless-eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #ffb703;
+}
+
+.endless-summary-main {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.endless-summary-sub {
+  font-size: 0.82rem;
+  color: rgba(246, 243, 236, 0.78);
+  margin-bottom: 4px;
+}
+
+.endless-bar-tag {
+  padding: 0 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   EvoFox One S Live Hardware Diagram Styles
+   ========================================================================== */
+
+.inline-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.compact-select {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.evofox-stage {
+  display: grid;
+  grid-template-columns: minmax(220px, 265px) 1fr;
+  gap: 14px;
+  align-items: center;
+}
+
+.evofox-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.evo-shell {
+  fill: #f8f7f3;
+  stroke: #cbd5e1;
+  stroke-width: 2.5;
+}
+
+.evo-grip {
+  fill: #242b35;
+}
+
+.evo-part {
+  fill: #232a35;
+  transition: fill 0.08s ease;
+}
+
+.evo-part.evo-active {
+  fill: #ff5a1f;
+}
+
+.evo-face circle {
+  transition: fill 0.08s ease, stroke 0.08s ease;
+}
+
+.evo-face.evo-active circle {
+  fill: #ff5a1f;
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.evo-face text {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.evo-lbl,
+.evo-lbl-sm,
+.evo-micro {
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.evo-lbl {
+  font-size: 10px;
+  fill: #ffffff;
+}
+
+.evo-lbl-sm {
+  font-size: 8.5px;
+  fill: #f6f3ec;
+}
+
+.evo-micro {
+  font-size: 7.5px;
+  fill: #475569;
+  letter-spacing: 0.05em;
+}
+
+.evofox-meta-col {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.paddle-tip {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #f4f1ea;
+  border: 1px solid var(--border-subtle);
+  font-size: 0.77rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 680px) {
+  .evofox-stage {
+    grid-template-columns: 1fr;
   }
 }

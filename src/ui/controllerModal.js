@@ -1,8 +1,9 @@
 /**
- * Native `<dialog>` Bluetooth & Gamepad Controller Pairing Hub.
- * Combines real Web Bluetooth pairing, automatic Bluetooth Gamepad API monitoring,
- * live analog stick & button visualizer, deadzone slider, haptic rumble test,
- * and cross-device control reference.
+ * Native `<dialog>` EvoFox One S Bluetooth & Gamepad Controller Pairing Hub.
+ * Features an interactive live SVG diagram modeled on the EvoFox One S hardware
+ * (symmetrical analog sticks, top-left D-Pad, Xbox-colored A/B/X/Y, SELECT/START/HOME,
+ * LB/RB/LT/RT triggers, and M1/M2 rear paddle tips), X-Input/D-Input profile selector,
+ * Web Bluetooth pairing, deadzone tuning, and rumble test.
  */
 export class ControllerModalUI {
   constructor({ bluetoothManager, inputManager, xrManager, notifications }) {
@@ -20,6 +21,7 @@ export class ControllerModalUI {
     this.pairFilterBtn = document.getElementById('btn-ble-pair-filter');
     this.disconnectBtn = document.getElementById('btn-ble-disconnect');
     this.testRumbleBtn = document.getElementById('btn-test-rumble');
+    this.profileSelect = document.getElementById('evofox-profile-mode');
 
     this.bleStatusEl = document.getElementById('ble-status-text');
     this.bleDeviceMetaEl = document.getElementById('ble-device-meta');
@@ -27,11 +29,30 @@ export class ControllerModalUI {
     this.blePacketEl = document.getElementById('ble-packet-readout');
     this.gamepadListEl = document.getElementById('gamepad-list');
 
-    this.stickDotEl = document.getElementById('live-stick-dot');
     this.liveButtonsEl = document.getElementById('live-active-buttons');
     this.deadzoneSlider = document.getElementById('input-deadzone');
     this.deadzoneValue = document.getElementById('input-deadzone-value');
     this.hapticsCheckbox = document.getElementById('input-haptics');
+
+    // Live SVG elements inside the EvoFox One S hardware schematic
+    this.svgEls = {
+      lsKnob: document.getElementById('evo-ls-knob'),
+      rsKnob: document.getElementById('evo-rs-knob'),
+      a: document.getElementById('evo-btn-a'),
+      b: document.getElementById('evo-btn-b'),
+      x: document.getElementById('evo-btn-x'),
+      y: document.getElementById('evo-btn-y'),
+      lb: document.getElementById('evo-btn-lb'),
+      rb: document.getElementById('evo-btn-rb'),
+      lt: document.getElementById('evo-btn-lt'),
+      rt: document.getElementById('evo-btn-rt'),
+      select: document.getElementById('evo-btn-select'),
+      start: document.getElementById('evo-btn-start'),
+      dUp: document.getElementById('evo-dpad-up'),
+      dDown: document.getElementById('evo-dpad-down'),
+      dLeft: document.getElementById('evo-dpad-left'),
+      dRight: document.getElementById('evo-dpad-right'),
+    };
 
     this._bindEvents();
     this._setupLightDismissFallback();
@@ -69,7 +90,11 @@ export class ControllerModalUI {
 
     this.testRumbleBtn?.addEventListener('click', () => {
       this.input.triggerHaptics(0.85, 220, this.xr.session);
-      this.notifications.announce('Sent vibration pulse to connected controllers');
+      this.notifications.announce('Sent dual-rumble vibration pulse to connected controllers');
+    });
+
+    this.profileSelect?.addEventListener('change', (e) => {
+      this.input.setProfileMode(e.target.value);
     });
 
     this.deadzoneSlider?.addEventListener('input', (e) => {
@@ -86,9 +111,6 @@ export class ControllerModalUI {
     this.input.onChange(() => this.renderStatus());
   }
 
-  /**
-   * Graceful fallback for browsers without native `<dialog closedby="any">`.
-   */
   _setupLightDismissFallback() {
     if (!this.dialog || 'closedBy' in HTMLDialogElement.prototype) return;
 
@@ -116,31 +138,26 @@ export class ControllerModalUI {
     const hasBle = this.ble.connected;
     const hasGp = gamepads.length > 0;
 
-    // 1. Update top HUD toolbar status pill
     if (this.badgeText && this.badgeDot) {
       if (hasGp) {
-        const shortName = gamepads[0].id.split('(')[0].trim().slice(0, 18) || 'Controller';
+        const shortName = gamepads[0].id.split('(')[0].trim().slice(0, 18) || 'EvoFox One S';
         this.badgeText.textContent = shortName;
         this.badgeDot.dataset.state = 'connected';
       } else if (hasBle) {
         this.badgeText.textContent = this.ble.deviceName.slice(0, 18);
         this.badgeDot.dataset.state = 'connected';
       } else {
-        this.badgeText.textContent = 'Pair Controller';
+        this.badgeText.textContent = 'EvoFox / Pair BT';
         this.badgeDot.dataset.state = 'idle';
       }
     }
 
-    // 2. Update Web Bluetooth section
-    if (this.bleStatusEl) {
-      this.bleStatusEl.textContent = this.ble.statusMessage;
-    }
+    if (this.bleStatusEl) this.bleStatusEl.textContent = this.ble.statusMessage;
 
     if (this.bleDeviceMetaEl) {
       if (hasBle) {
         const batt = this.ble.batteryLevel !== null ? ` · Battery ${this.ble.batteryLevel}%` : '';
-        const stream =
-          this.ble.activeCharacteristics.length > 0 ? ' · BLE Stream Active' : ' · Connected';
+        const stream = this.ble.activeCharacteristics.length > 0 ? ' · BLE Stream Active' : ' · Connected';
         this.bleDeviceMetaEl.textContent = `${this.ble.deviceName}${batt}${stream}`;
         this.bleDeviceMetaEl.hidden = false;
       } else {
@@ -153,25 +170,17 @@ export class ControllerModalUI {
       this.bleBridgeHintEl.hidden = !this.ble.bridgeHint;
     }
 
-    if (this.disconnectBtn) {
-      this.disconnectBtn.hidden = !hasBle;
-    }
+    if (this.disconnectBtn) this.disconnectBtn.hidden = !hasBle;
+    if (this.pairAllBtn) this.pairAllBtn.disabled = this.ble.connecting;
+    if (this.pairFilterBtn) this.pairFilterBtn.disabled = this.ble.connecting;
 
-    if (this.pairAllBtn) {
-      this.pairAllBtn.disabled = this.ble.connecting;
-    }
-    if (this.pairFilterBtn) {
-      this.pairFilterBtn.disabled = this.ble.connecting;
-    }
-
-    // 3. Update OS-paired Bluetooth Gamepads list
     if (this.gamepadListEl) {
       this.gamepadListEl.replaceChildren();
       if (gamepads.length === 0) {
         const li = document.createElement('li');
         li.className = 'gamepad-empty';
         li.textContent =
-          'No Bluetooth gamepad awake yet. Pair an Xbox, PlayStation, Switch Pro, or 8BitDo controller in your device Bluetooth settings and press any button.';
+          'Pair your EvoFox One S in X-Input (HOME + X) or Android mode via device Bluetooth settings, then press A or move either stick to wake it here.';
         this.gamepadListEl.appendChild(li);
       } else {
         for (const gp of gamepads) {
@@ -181,7 +190,7 @@ export class ControllerModalUI {
           title.textContent = gp.id;
           const meta = document.createElement('span');
           meta.className = 'gamepad-meta';
-          meta.textContent = `${gp.axesCount} axes · ${gp.buttonsCount} buttons${gp.hasHaptics ? ' · Rumble ready' : ''}`;
+          meta.textContent = `Mode: ${gp.mapping} · ${gp.axesCount} axes · ${gp.buttonsCount} buttons${gp.hasHaptics ? ' · Dual Rumble Ready' : ''}`;
           li.append(title, meta);
           this.gamepadListEl.appendChild(li);
         }
@@ -190,33 +199,52 @@ export class ControllerModalUI {
   }
 
   /**
-   * Called each frame when the Controller Hub dialog is open to animate live stick & button readouts.
+   * Animates the live EvoFox One S SVG diagram & button readouts every frame while open.
    */
   updateLiveVisualizer(snapshot) {
     if (!this.dialog?.open) return;
 
-    if (this.stickDotEl) {
-      const px = snapshot.steer * 28;
-      const py = -snapshot.throttle * 28;
-      this.stickDotEl.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
+    const evo = snapshot.evoFox;
+    if (evo) {
+      if (this.svgEls.lsKnob) {
+        this.svgEls.lsKnob.setAttribute('transform', `translate(${(evo.lx * 9).toFixed(1)}, ${(-evo.ly * 9).toFixed(1)})`);
+      }
+      if (this.svgEls.rsKnob) {
+        this.svgEls.rsKnob.setAttribute('transform', `translate(${(evo.rx * 9).toFixed(1)}, ${(-evo.ry * 9).toFixed(1)})`);
+      }
+
+      const toggleActive = (el, active) => {
+        if (el) el.classList.toggle('evo-active', Boolean(active));
+      };
+      toggleActive(this.svgEls.a, evo.a);
+      toggleActive(this.svgEls.b, evo.b);
+      toggleActive(this.svgEls.x, evo.x);
+      toggleActive(this.svgEls.y, evo.y);
+      toggleActive(this.svgEls.lb, evo.lb);
+      toggleActive(this.svgEls.rb, evo.rb);
+      toggleActive(this.svgEls.lt, evo.lt > 0.12);
+      toggleActive(this.svgEls.rt, evo.rt > 0.12);
+      toggleActive(this.svgEls.select, evo.select);
+      toggleActive(this.svgEls.start, evo.start);
+      toggleActive(this.svgEls.dUp, evo.dUp);
+      toggleActive(this.svgEls.dDown, evo.dDown);
+      toggleActive(this.svgEls.dLeft, evo.dLeft);
+      toggleActive(this.svgEls.dRight, evo.dRight);
     }
 
     if (this.liveButtonsEl) {
       const labels = [...snapshot.activeButtons];
-      if (snapshot.jumpHeld && !labels.some((l) => l.includes('Ollie'))) labels.push('Ollie');
-      if (snapshot.grabHeld && !labels.some((l) => l.includes('Grab'))) labels.push('Grab');
-      if (snapshot.grindHeld && !labels.some((l) => l.includes('Grind'))) labels.push('Grind');
-      if (snapshot.manualHeld && !labels.some((l) => l.includes('Manual'))) labels.push('Manual');
+      if (snapshot.jumpHeld && !labels.some((l) => l.includes('Ollie'))) labels.push('A · Ollie');
       this.liveButtonsEl.textContent =
         labels.length > 0
-          ? labels.join(' · ')
-          : `Steer ${snapshot.steer.toFixed(2)} · Push ${snapshot.throttle.toFixed(2)} (${snapshot.activeSource})`;
+          ? labels.join('  |  ')
+          : `LS (${snapshot.steer.toFixed(2)}, ${snapshot.throttle.toFixed(2)}) · RS (${snapshot.rightStickX.toFixed(2)}, ${snapshot.rightStickY.toFixed(2)}) · ${snapshot.activeSource}`;
     }
 
     if (this.blePacketEl) {
       this.blePacketEl.textContent = this.ble.lastPacketSummary
         ? `BLE RX: ${this.ble.lastPacketSummary}`
-        : 'BLE RX: Waiting for GATT telemetry (JSON, CSV, or binary joystick frame)';
+        : 'BLE RX: Ready for GATT telemetry or OS Bluetooth Gamepad API';
     }
   }
 }
