@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SkateXR — Mixed Reality WebXR Skateboard Game</title>
+    <meta
+      name="description"
+      content="Control an articulated 3D skateboarder in WebXR Mixed Reality with Bluetooth controllers, six modular skate ramp types, rail grinding, and flip trick combos."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23181C22'/%3E%3Crect x='8' y='25' width='48' height='10' rx='5' fill='%23FF5A1F' transform='rotate(-14 32 30)'/%3E%3Ccircle cx='20' cy='42' r='5' fill='%23F4F1EA'/%3E%3Ccircle cx='44' cy='36' r='5' fill='%23F4F1EA'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-CO_Z83Uc.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B6Y_GrvA.css">
+  </head>
+  <body>
+    <main class="stage-root" aria-label="Mixed Reality Skatepark Viewport">
+      <!-- Opt-in camera passthrough layer for non-headset Mixed Reality preview -->
+      <video id="mr-camera-feed" class="mr-camera-feed" playsinline muted hidden aria-hidden="true"></video>
+
+      <!-- WebGL / WebXR Canvas -->
+      <canvas id="xr-canvas" class="xr-canvas" aria-label="Interactive 3D Skatepark"></canvas>
+
+      <!-- WebXR DOM Overlay Root (remains visible & interactive inside immersive-ar sessions) -->
+      <div id="xr-dom-overlay" class="overlay-shell">
+        <!-- Top Minimal HUD Header -->
+        <header class="hud-header">
+          <div class="hud-left">
+            <div class="brand-lockup">
+              <span class="brand-mark" aria-hidden="true"></span>
+              <h1 class="brand-title">SkateXR</h1>
+            </div>
+
+            <div class="telemetry-strip" aria-label="Skate score and speed">
+              <div class="telemetry-cell">
+                <span class="telemetry-label">Score</span>
+                <output id="hud-score" class="telemetry-value">0</output>
+              </div>
+              <div class="telemetry-divider" aria-hidden="true"></div>
+              <div class="telemetry-cell">
+                <span class="telemetry-label">Best</span>
+                <output id="hud-best" class="telemetry-value telemetry-muted">0</output>
+              </div>
+              <div class="telemetry-divider" aria-hidden="true"></div>
+              <div class="telemetry-cell">
+                <span class="telemetry-label">Speed</span>
+                <output id="hud-speed" class="telemetry-value">0.0 <small>m/s</small></output>
+              </div>
+            </div>
+          </div>
+
+          <nav class="hud-actions" aria-label="Skatepark controls">
+            <button type="button" id="btn-enter-mr" class="btn btn-primary">
+              <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2.5" y="6.5" width="19" height="11" rx="3" />
+                <path d="M9 12a1.5 1.5 0 1 0 0 .01M15 12a1.5 1.5 0 1 0 0 .01M9.5 17.5l2.5-2.5 2.5 2.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span id="btn-enter-mr-label">Enter Mixed Reality</span>
+            </button>
+
+            <button type="button" id="btn-open-controller" class="btn btn-dark">
+              <span id="controller-badge-dot" class="status-dot" data-state="idle" aria-hidden="true"></span>
+              <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M6.5 6.5l11 11L12 22V2l5.5 4.5-11 11" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span id="controller-badge-text">Pair Controller</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-open-ramps"
+              class="btn btn-surface"
+              aria-expanded="false"
+              aria-controls="ramp-drawer"
+            >
+              <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M3 19h18M4 19c4 0 7-4 8-12h8v12" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Ramps</span>
+              <span id="active-ramps-count" class="count-pill">7</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-toggle-camera-mr"
+              class="btn btn-icon-only"
+              aria-label="Toggle Camera Mixed Reality Preview"
+              aria-pressed="false"
+            >
+              <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              id="btn-toggle-touch"
+              class="btn btn-icon-only"
+              aria-label="Toggle On-Screen Virtual Controller"
+              aria-pressed="false"
+            >
+              <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2" y="7" width="20" height="10" rx="5" />
+                <path d="M7 12h4M9 10v4" stroke-linecap="round" />
+                <circle cx="15.5" cy="11" r="1" fill="currentColor" />
+                <circle cx="17.5" cy="13" r="1" fill="currentColor" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              id="btn-toggle-audio"
+              class="btn btn-icon-only"
+              aria-label="Mute Audio"
+              aria-pressed="false"
+            >
+              <svg id="icon-audio-on" class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" stroke-linecap="round" />
+              </svg>
+              <svg id="icon-audio-off" class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden>
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="23" y1="9" x2="17" y2="15" stroke-linecap="round" />
+                <line x1="17" y1="9" x2="23" y2="15" stroke-linecap="round" />
+              </svg>
+            </button>
+
+            <button type="button" id="btn-reset-skater" class="btn btn-icon-only" aria-label="Reset Skater Position">
+              <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M3 3v5h5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </nav>
+        </header>
+
+        <!-- Dynamic Trick & Combo Callout -->
+        <section class="trick-hud" aria-label="Active trick combo">
+          <div id="combo-banner" class="combo-banner" data-state="idle">
+            <span id="combo-tricks" class="combo-tricks"></span>
+            <strong id="combo-points" class="combo-points"></strong>
+          </div>
+          <div id="ollie-meter-wrap" class="ollie-meter-wrap" hidden>
+            <span class="ollie-label">Ollie Pop</span>
+            <div class="ollie-track">
+              <div id="ollie-fill" class="ollie-fill"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Mixed Reality Session Bar (visible while active in WebXR AR) -->
+        <div id="mr-session-bar" class="mr-session-bar" hidden>
+          <span class="mr-pill-status">Mixed Reality Active</span>
+          <button type="button" id="btn-mr-place" class="btn btn-surface btn-sm">Anchor on Floor</button>
+          <button type="button" id="btn-mr-rotate" class="btn btn-surface btn-sm">Rotate Park 45°</button>
+          <button type="button" id="btn-mr-scale-cycle" class="btn btn-surface btn-sm">Scale: Living Room</button>
+          <button type="button" id="btn-mr-exit" class="btn btn-dark btn-sm">Exit MR</button>
+        </div>
+
+        <!-- Bottom Bar: Quick Ramp Switcher & Contextual Controls Strip -->
+        <footer class="hud-footer">
+          <div class="quick-ramp-bar" role="group" aria-label="Quick ramp selector">
+            <button type="button" class="quick-chip is-active" data-quick-park="full_park">Full Park (7)</button>
+            <button type="button" class="quick-chip" data-quick-ramp="halfpipe">Half-Pipe</button>
+            <button type="button" class="quick-chip" data-quick-ramp="funbox">Funbox + Rail</button>
+            <button type="button" class="quick-chip" data-quick-ramp="kicker">Kicker Gap</button>
+            <button type="button" class="quick-chip" data-quick-ramp="spine">Mega Spine</button>
+            <button type="button" class="quick-chip" data-quick-ramp="wavebank">Wave + Rail</button>
+            <button type="button" class="quick-chip" data-quick-ramp="quarterpipe">Quarter-Pipe</button>
+          </div>
+
+          <div id="control-hint-bar" class="control-hint-bar">
+            <span><kbd>WASD</kbd> Ride</span>
+            <span><kbd>Space</kbd> Ollie</span>
+            <span><kbd>J</kbd> Kickflip</span>
+            <span><kbd>K</kbd> Heelflip</span>
+            <span><kbd>L</kbd> 360 Shuvit</span>
+            <span><kbd>E</kbd> Grab</span>
+            <span><kbd>F</kbd> Grind</span>
+            <span><kbd>Shift</kbd> Pump</span>
+          </div>
+        </footer>
+
+        <!-- Optional On-Screen Virtual Controller (Mobile / Quick Click Testing) -->
+        <div id="virtual-pad" class="virtual-pad" hidden aria-label="On-screen skateboard controls">
+          <div class="vpad-cluster vpad-dpad">
+            <button type="button" class="vpad-btn vpad-up" data-vpad="throttle" data-val="1" aria-label="Push forward">▲</button>
+            <div class="vpad-mid-row">
+              <button type="button" class="vpad-btn" data-vpad="steer" data-val="-1" aria-label="Carve left">◀</button>
+              <button type="button" class="vpad-btn" data-vpad="throttle" data-val="-1" aria-label="Brake">▼</button>
+              <button type="button" class="vpad-btn" data-vpad="steer" data-val="1" aria-label="Carve right">▶</button>
+            </div>
+          </div>
+
+          <div class="vpad-cluster vpad-tricks">
+            <button type="button" class="vpad-btn vpad-ollie" data-vpad="jump" data-val="1">Ollie</button>
+            <button type="button" class="vpad-btn" data-vpad="kickflip" data-val="1">Kickflip</button>
+            <button type="button" class="vpad-btn" data-vpad="heelflip" data-val="1">Heelflip</button>
+            <button type="button" class="vpad-btn" data-vpad="shuvit" data-val="1">Shuvit</button>
+            <button type="button" class="vpad-btn" data-vpad="grab" data-val="1">Grab</button>
+            <button type="button" class="vpad-btn" data-vpad="grind" data-val="1">Grind</button>
+          </div>
+        </div>
+
+        <!-- Native <dialog> Modal: Bluetooth & Controller Hub -->
+        <dialog id="controller-modal" class="modal-dialog" closedby="any" aria-labelledby="controller-modal-title">
+          <div class="modal-header">
+            <div>
+              <p class="modal-eyebrow">Wireless Input Hub</p>
+              <h1 id="controller-modal-title">Bluetooth &amp; Gamepad Pairing</h1>
+            </div>
+            <form method="dialog">
+              <button type="submit" class="btn btn-icon-only" aria-label="Close controller dialog">×</button>
+            </form>
+          </div>
+
+          <div class="modal-body">
+            <!-- Section 1: Web Bluetooth Pairing -->
+            <section class="modal-section">
+              <h2>1. Pair Bluetooth Device (Web Bluetooth)</h2>
+              <p id="ble-status-text" class="section-desc">
+                Ready to pair a Bluetooth controller or custom BLE skate gamepad.
+              </p>
+              <p id="ble-device-meta" class="ble-connected-banner" hidden></p>
+              <p id="ble-bridge-hint" class="ble-hint-box" hidden></p>
+
+              <div class="button-row">
+                <button type="button" id="btn-ble-pair-all" class="btn btn-primary" autofocus>
+                  Pair Bluetooth Device
+                </button>
+                <button type="button" id="btn-ble-pair-filter" class="btn btn-surface">
+                  Scan Controllers Only
+                </button>
+                <button type="button" id="btn-ble-disconnect" class="btn btn-dark" hidden>
+                  Disconnect BLE
+                </button>
+              </div>
+              <p id="ble-packet-readout" class="mono-readout">
+                BLE RX: Waiting for GATT telemetry (JSON, CSV, or binary joystick frame)
+              </p>
+            </section>
+
+            <!-- Section 2: OS-Paired Bluetooth Gamepads & Live Visualizer -->
+            <section class="modal-section">
+              <h2>2. Active Gamepads &amp; Live Stick Monitor</h2>
+              <ul id="gamepad-list" class="gamepad-list"></ul>
+
+              <div class="visualizer-grid">
+                <div class="stick-scope" aria-hidden="true">
+                  <div class="stick-crosshair-h"></div>
+                  <div class="stick-crosshair-v"></div>
+                  <div id="live-stick-dot" class="stick-dot"></div>
+                </div>
+                <div class="visualizer-meta">
+                  <div id="live-active-buttons" class="live-readout">Move stick or press any button…</div>
+                  <div class="control-setting-row">
+                    <label for="input-deadzone">Stick Deadzone: <strong id="input-deadzone-value">14%</strong></label>
+                    <input id="input-deadzone" type="range" min="0" max="35" value="14" />
+                  </div>
+                  <div class="control-setting-row checkbox-row">
+                    <input id="input-haptics" type="checkbox" checked />
+                    <label for="input-haptics">Enable Controller Rumble / Haptics</label>
+                    <button type="button" id="btn-test-rumble" class="btn btn-surface btn-sm">Test Rumble</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Section 3: Controller Mapping Table -->
+            <section class="modal-section">
+              <h2>3. Control Mapping</h2>
+              <table class="mapping-table">
+                <caption class="visually-hidden">Skateboard trick and movement control mappings</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Action</th>
+                    <th scope="col">Bluetooth Gamepad</th>
+                    <th scope="col">WebXR Controllers</th>
+                    <th scope="col">Keyboard</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Carve &amp; Push</th>
+                    <td>Left Stick / RT &amp; LT</td>
+                    <td>L or R Thumbstick</td>
+                    <td>WASD / Arrows</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Ollie (Hold &amp; Pop)</th>
+                    <td>A / Cross</td>
+                    <td>Right Trigger</td>
+                    <td>Space</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Kickflip / Heelflip</th>
+                    <td>X / Y (Square / Triangle)</td>
+                    <td>A / X Buttons</td>
+                    <td>J / K</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">360 Pop Shuvit</th>
+                    <td>B / Circle</td>
+                    <td>B Button</td>
+                    <td>L</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Grab &amp; Pump Boost</th>
+                    <td>RB / R1</td>
+                    <td>Right Grip</td>
+                    <td>E / Shift</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Rail Grind &amp; Manual</th>
+                    <td>Y / LB (L1)</td>
+                    <td>Left Trigger / Grip</td>
+                    <td>F / M</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Switch Ramp Preset</th>
+                    <td>D-Pad Left / Right</td>
+                    <td>Y Button</td>
+                    <td>[ / ]</td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+          </div>
+        </dialog>
+
+        <!-- Non-Modal Top-Layer Drawer: Ramp Selector & Custom MR Park Builder -->
+        <dialog id="ramp-drawer" class="ramp-drawer" popover="manual" aria-labelledby="ramp-drawer-title">
+          <div class="drawer-header">
+            <div>
+              <p class="modal-eyebrow">Modular Skatepark</p>
+              <h2 id="ramp-drawer-title">Ramps &amp; Mixed Reality Layout</h2>
+            </div>
+            <button type="button" id="btn-close-ramps" class="btn btn-icon-only" aria-label="Close ramps drawer">×</button>
+          </div>
+
+          <div class="drawer-body">
+            <!-- Curated Multi-Ramp Parks -->
+            <section class="drawer-section">
+              <h3>Multi-Ramp Park Presets</h3>
+              <div id="preset-list" class="preset-grid"></div>
+            </section>
+
+            <!-- Choose Individual Ramp Types -->
+            <section class="drawer-section">
+              <h3>Choose Ramp Type (6 Styles)</h3>
+              <div id="ramp-catalog-grid" class="ramp-catalog-grid"></div>
+            </section>
+
+            <!-- Mixed Reality Spatial Sizing -->
+            <section class="drawer-section">
+              <h3>Mixed Reality Room Scale</h3>
+              <div id="mr-scale-group" class="scale-grid"></div>
+              <div class="button-row compact-row">
+                <button type="button" id="btn-place-mr-floor" class="btn btn-surface btn-sm">
+                  Anchor on Floor (AR)
+                </button>
+                <button type="button" id="btn-rotate-whole-park" class="btn btn-surface btn-sm">
+                  Rotate Park 45°
+                </button>
+              </div>
+            </section>
+
+            <!-- Active Ramps in Current Park -->
+            <section class="drawer-section">
+              <div class="section-title-row">
+                <h3>Placed Ramps in Park</h3>
+                <button type="button" id="btn-clear-park" class="btn-text-danger">Clear All</button>
+              </div>
+              <ul id="active-ramps-list" class="active-ramps-list"></ul>
+            </section>
+          </div>
+        </dialog>
+
+        <!-- Accessible Toast Notification Stack & Screen-Reader Live Region -->
+        <div id="toast-region" class="toast-region" role="region" aria-label="Notifications"></div>
+        <div id="sr-live-region" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+      </div>
+    </main>
+
+  </body>
+</html>
